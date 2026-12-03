@@ -82,6 +82,7 @@ namespace Recovery
             Nav("Rescue a drive", 20, Rescue);
             Nav("Recover files", 165, Files);
             Nav("Drive settings", 310, Settings);
+            Nav("Disk health", 455, Health);
             nav.Controls.Add(activeTab);
             var donate = Btn(nav, "Donate via Stripe", nav.Width - 173, 14, 151, 36, Donate);
             donate.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -92,6 +93,7 @@ namespace Recovery
                 new Panel { Dock = DockStyle.Bottom, Height = 78, BackColor = Color.FromArgb(237, 241, 250) };
             Controls.Add(footer);
             footer.SendToBack();
+            canvas.BringToFront();
             status.SetBounds(20, 10, 720, 40);
             status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             status.Text = "Ready";
@@ -192,6 +194,7 @@ namespace Recovery
             while (body.Controls.Count > 0)
                 body.Controls[0].Dispose();
             body.AutoScroll = true;
+            body.AutoScrollPosition = Point.Empty;
             LabelAt(body, title, 28, 24, 630, 52, 24, true);
             LabelAt(body, hint, 30, 83, 635, 69, 11);
         }
@@ -292,11 +295,11 @@ namespace Recovery
             using (var identity = WindowsIdentity.GetCurrent()) return new WindowsPrincipal(identity).IsInRole(
                 WindowsBuiltInRole.Administrator);
         }
-        void AdminHint(int top = 437)
+        void AdminHint(int top = 437, Control host = null)
         {
             if (!Admin())
             {
-                Btn(body, "Restart as administrator", 30, top, 238, 39,
+                Btn(host ?? body, "Restart as administrator", 30, top, 238, 39,
                     () =>
                     {
                         var p = new ProcessStartInfo(Application.ExecutablePath,
@@ -312,28 +315,34 @@ namespace Recovery
             Page("Rescue a drive", "Copy a failing disk to an image on a healthy drive. Windows can often " +
                                        "find an external disk even when it has no drive letter.");
             DiskPicker();
-            LabelAt(body, "Save a recovery image", 30, 261, 550, 36, 15, true);
-            LabelAt(body,
-                    "Choose a different physical drive with enough free space for a full copy. You can stop " +
-                        "and resume using the same image and recovery map.",
-                    30, 309, 611, 66, 10);
-            LabelAt(body, "Imaging RAM allowance", 30, 369, 225, 28, 11, true);
-            var memory = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            memory.SetBounds(255, 365, 370, 35);
+            var options = new TableLayoutPanel {
+                Location = new Point(30, 240), Width = Math.Max(300, body.ClientSize.Width - 72),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1
+            };
+            options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            body.Controls.Add(options);
+            var caption = new Label { Text = "Imaging RAM allowance", AutoSize = true,
+                Font = new Font(Typeface, 11, FontStyle.Bold), Margin = new Padding(0, 2, 0, 6) };
+            options.Controls.Add(caption);
+            var memory = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList,
+                Dock = DockStyle.Top, AccessibleName = caption.Text, Margin = Padding.Empty };
             var names = new[] { "Light · keep using this PC", "Balanced", "Maximum available" };
             for (int i = 0; i < names.Length; i++)
                 memory.Items.Add(names[i] + "  ·  up to " +
                                  Format.Size((long)Engine.Allowance(memoryBudgets[i]) * Engine.Block));
             memory.SelectedIndex = memoryMode;
             memory.SelectedIndexChanged += (s, e) => memoryMode = memory.SelectedIndex;
-            body.Controls.Add(memory);
-            LabelAt(body,
-                    "Buffers grow on demand. Maximum reserves at least 2 GiB or 25% of installed RAM for " +
-                        "other work, whichever is larger.",
-                    30, 401, 610, 45, 10);
-            Btn(body, "Create image…", 30, 450, 175, 42, () => StartCopy(false), true);
-            Btn(body, "Resume image…", 220, 450, 180, 42, () => StartCopy(true));
-            AdminHint(507);
+            options.Controls.Add(memory);
+            options.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Fill,
+                Margin = new Padding(0, 7, 0, 16), Text = "Maximum leaves at least 2 GiB or 25% of installed RAM for other work, whichever is larger." });
+            options.Controls.Add(new Label { AutoSize = true, Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 0, 9), Text = "Save the image on a different physical drive with space for a full copy." });
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
+            options.Controls.Add(actions);
+            Btn(actions, "Create image…", 0, 0, 175, 42, () => StartCopy(false), true);
+            Btn(actions, "Resume image…", 0, 0, 180, 42, () => StartCopy(true));
+            AdminHint(0, actions);
         }
         static string PickImage()
         {
@@ -584,6 +593,45 @@ namespace Recovery
                     Finish(dir, count + " candidate files saved. Open them to check their contents.");
                 },
                 true);
+        }
+        void Health()
+        {
+            Page("Disk health", "Read the status and reliability counters reported by a drive. Some USB enclosures only report basic information.");
+            var picker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Disk to inspect" };
+            picker.SetBounds(30, 154, 452, 34);
+            body.Controls.Add(picker);
+            var report = new ListView { View = View.Details, FullRowSelect = true, AccessibleName = "Disk health readings" };
+            report.SetBounds(30, 252, 600, 255);
+            report.Columns.Add("Reading", 265);
+            report.Columns.Add("Reported value", 303);
+            body.Controls.Add(report);
+            Action read = async () => {
+                var disk = picker.SelectedItem as Disk;
+                report.Items.Clear();
+                if (disk == null) return;
+                await Job(async token => {
+                    status.Text = "Reading disk health…";
+                    var json = await Task.Run(() => Storage.Run("health", disk));
+                    var rows = Format.Json().Deserialize<string[][]>(json);
+                    foreach (var row in rows) report.Items.Add(new ListViewItem(row));
+                    status.Text = "Health readings for " + disk.name + " at " + DateTime.Now.ToShortTimeString();
+                });
+            };
+            picker.SelectedIndexChanged += (s, e) => read();
+            Action find = async () => {
+                report.Items.Clear();
+                picker.Items.Clear();
+                await Job(async token => {
+                    status.Text = "Finding disks…";
+                    var json = await Task.Run(() => Storage.Run("health-list"));
+                    picker.Items.AddRange(Format.Json().Deserialize<Disk[]>(json));
+                    status.Text = picker.Items.Count == 0 ? "No disks found." : "Choose a disk to see its health.";
+                });
+                if (picker.Items.Count > 0) picker.SelectedIndex = 0;
+            };
+            Btn(body, "Find drives", 496, 150, 134, 36, find);
+            Btn(body, "Refresh readings", 30, 200, 174, 38, read);
+            find();
         }
         void Settings()
         {

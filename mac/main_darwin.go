@@ -138,6 +138,17 @@ func main() {
 			go func() { time.Sleep(200 * time.Millisecond); l.Close() }()
 			return
 		}
+		if q.Action == "health" {
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			defer cancel()
+			readings, err := diskHealth(ctx)
+			if err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			reply(readings)
+			return
+		}
 		if q.Action == "drives" {
 			ds, e := disks(r.Context())
 			if e != nil {

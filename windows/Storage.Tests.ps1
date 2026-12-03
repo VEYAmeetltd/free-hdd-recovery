@@ -40,5 +40,19 @@ $global:fhrTestsource.IsBoot=$true
 $blocked=$false
 try {& $store} catch {$blocked=$true}
 if (!$blocked) {throw 'Boot disk accepted'}
+$env:FHR_ACTION='list'
+if (@((& $store | ConvertFrom-Json) | Where-Object { $_ }).Count) {throw 'System disk exposed for imaging'}
+$env:FHR_ACTION='health-list'
+if ((& $store | ConvertFrom-Json).id -ne 'fixture') {throw 'System disk missing from health view'}
+function Get-StorageReliabilityCounter {param($Disk,$ErrorAction)
+    if ($Disk.UniqueId -ne 'fixture') {throw 'Wrong disk'}
+    [pscustomobject]@{Temperature=37;ReadErrorsUncorrected=0}
+}
+$env:FHR_ACTION='health'
+$readings = & $store | ConvertFrom-Json
+if ($readings[3][1] -notlike '37*' -or $readings[5][1] -ne '0' -or $readings[6][1] -ne 'Not reported') {throw 'Incorrect health, zero or missing counter'}
+function Get-StorageReliabilityCounter {throw 'Unsupported USB bridge'}
+if ((& $store | ConvertFrom-Json)[3][1] -notlike 'Unavailable*') {throw 'Unsupported bridge handling failed'}
+Write-Output 'PASS read-only disk health, missing counters and restricted USB bridges'
 Write-Output 'PASS simulated disk discovery, letterless volume, destination guard, letter assignment, volume label and boot-disk protection'
 

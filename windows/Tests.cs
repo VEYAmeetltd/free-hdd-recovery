@@ -4,6 +4,8 @@ using System.Linq;
 using System.Text;
 using System.Collections.Generic;
 using System.Threading;
+using System.Drawing;
+using System.Windows.Forms;
 using Recovery;
 using DiscUtils;
 using DiscUtils.Fat;
@@ -212,8 +214,36 @@ class Tests
         AdditionalFormats();
         using (var f = new App())
         {
-            f.CreateControl();
+            f.ShowInTaskbar = false;
+            f.StartPosition = FormStartPosition.Manual;
+            f.Location = new Point(-10000, -10000);
+            f.Show();
             Check(f.Text == "Free HDD Recovery", "desktop window starts");
+            foreach (var size in new[] { f.MinimumSize, new Size(940, 751) })
+            {
+                f.Size = size;
+                Application.DoEvents();
+                var controls = Descendants(f).ToArray();
+                var ram = controls.OfType<ComboBox>().Single(c => c.AccessibleName == "Imaging RAM allowance");
+                var caption = controls.OfType<Label>().Single(l => l.Text == ram.AccessibleName);
+                var box = ram.RectangleToScreen(ram.ClientRectangle);
+                var label = caption.RectangleToScreen(caption.ClientRectangle);
+                Check(label.Bottom <= box.Top && ram.Width >= TextRenderer.MeasureText(
+                    ram.Items[0].ToString(), ram.Font).Width + SystemInformation.VerticalScrollBarWidth &&
+                    ram.Height >= ram.PreferredHeight && Ancestors(ram).All(c => c.RectangleToScreen(c.ClientRectangle).Contains(box)) &&
+                    Ancestors(caption).All(c => c.RectangleToScreen(c.ClientRectangle).Contains(label)),
+                    "RAM selector and label fit at " + size);
+                ram.SelectedIndex = 2;
+                Check(ram.Text.StartsWith("Maximum"), "Maximum allowance can be selected");
+            }
         }
+    }
+    static IEnumerable<Control> Descendants(Control parent)
+    {
+        return parent.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(Descendants(c)));
+    }
+    static IEnumerable<Control> Ancestors(Control child)
+    {
+        for (var p = child.Parent; p != null; p = p.Parent) yield return p;
     }
 }

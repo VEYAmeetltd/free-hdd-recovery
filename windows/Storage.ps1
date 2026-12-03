@@ -4,19 +4,41 @@ function Eligible($p, $v) {
     $basic = ($p.Type -eq 'Basic') -or ($p.MbrType -in 6,7,11,12,14)
     return ($basic -and !$p.IsHidden -and !$p.IsSystem -and !$p.IsBoot -and !$p.IsReadOnly -and $v.FileSystem -in 'NTFS','FAT','FAT32','exFAT','ReFS' -and $v.HealthStatus -eq 'Healthy')
 }
-function FindDisk {
+function FindDisk([switch]$ReadHealth) {
     $d = Get-Disk -Number ([int]$env:FHR_NUMBER)
-    if (!$env:FHR_ID -or $d.UniqueId -cne $env:FHR_ID -or $d.Size -ne [long]$env:FHR_SIZE -or $d.IsBoot -or $d.IsSystem) { throw 'The selected disk changed or is a system disk. Refresh the list.' }
+    if (!$env:FHR_ID -or $d.UniqueId -cne $env:FHR_ID -or $d.Size -ne [long]$env:FHR_SIZE -or (!$ReadHealth -and ($d.IsBoot -or $d.IsSystem))) { throw 'The selected disk changed or is a system disk. Refresh the list.' }
     if (@(Get-Disk | Where-Object UniqueId -CEQ $d.UniqueId).Count -ne 1) { throw 'Windows returned an ambiguous disk identifier.' }
     return $d
 }
 switch ($env:FHR_ACTION) {
-    'list' {
+    {$_ -in 'list','health-list'} {
         $items = @(foreach ($d in Get-Disk | Sort-Object Number) {
-            if ($d.IsBoot -or $d.IsSystem -or !$d.Size) { continue }
+            if (!$d.Size -or ($env:FHR_ACTION -eq 'list' -and ($d.IsBoot -or $d.IsSystem))) { continue }
             [pscustomobject]@{number=[int]$d.Number; path=[string]$d.Path; id=[string]$d.UniqueId; name=[string]$d.FriendlyName; size=[long]$d.Size; sector=[int]$d.LogicalSectorSize; bus=[string]$d.BusType}
         })
         ConvertTo-Json -Compress -InputObject $items
+    }
+    'health' {
+        $d = FindDisk -ReadHealth
+        $rows = New-Object System.Collections.ArrayList
+        function AddReading($label, $value, $unit = '') {
+            $text = if ($null -eq $value -or [string]::IsNullOrWhiteSpace([string]$value)) { 'Not reported' } else { "$value$unit" }
+            [void]$rows.Add(@($label, $text))
+        }
+        AddReading 'Windows health status' $d.HealthStatus
+        AddReading 'Operational status' ($d.OperationalStatus -join ', ')
+        AddReading 'Connection' $d.BusType
+        $counter = $null
+        try { $counter = Get-StorageReliabilityCounter -Disk $d -ErrorAction Stop } catch {
+            AddReading 'Reliability counters' 'Unavailable through Windows on this connection'
+        }
+        AddReading 'Temperature' $counter.Temperature (' ' + [char]176 + 'C')
+        AddReading 'Power-on time' $counter.PowerOnHours ' hours'
+        AddReading 'Uncorrected read errors' $counter.ReadErrorsUncorrected
+        AddReading 'Uncorrected write errors' $counter.WriteErrorsUncorrected
+        AddReading 'Start/stop cycles' $counter.StartStopCycleCount
+        AddReading 'Estimated wear used' $counter.Wear '%'
+        ConvertTo-Json -Compress -Depth 4 -InputObject $rows.ToArray()
     }
     'destination' {
         $d = FindDisk

@@ -180,6 +180,39 @@ type Disk struct {
 	Size, Sector   int64
 }
 
+type healthReading struct {
+	ID, Model, Connection, SMART string
+	Size                         int64
+}
+
+func diskHealth(ctx context.Context) ([]healthReading, error) {
+	list, err := diskutil(ctx, "list", "-plist", "physical")
+	if err != nil {
+		return nil, err
+	}
+	items, _ := list["AllDisksAndPartitions"].([]any)
+	readings := []healthReading{}
+	for _, item := range items {
+		entry, _ := item.(dict)
+		id := str(entry, "DeviceIdentifier")
+		if !diskName.MatchString(id) {
+			continue
+		}
+		info, err := diskutil(ctx, "info", "-plist", id)
+		if err != nil {
+			readings = append(readings, healthReading{ID: id, SMART: "Disk information unavailable"})
+			continue
+		}
+		status := str(info, "SMARTStatus")
+		if status == "" {
+			status = "Not reported"
+		}
+		readings = append(readings, healthReading{ID: id, Model: str(info, "MediaName"),
+			Connection: str(info, "BusProtocol"), SMART: status, Size: number(info, "TotalSize")})
+	}
+	return readings, nil
+}
+
 func disks(ctx context.Context) ([]Disk, error) {
 	root, e := physicalStores(ctx, "/")
 	if e != nil {

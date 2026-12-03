@@ -23,3 +23,6 @@ The publisher can put a single HTTPS donation address in donation-url.txt. The D
 
 Build
 The source bundle includes the C# files and the DiscUtils 0.16.13 libraries under their included MIT license. Run build.ps1 in Windows PowerShell with .NET Framework 4.8 installed. The portable application is written to bin. This preview is unsigned.
+
+Disk health
+Select a disk to read its Windows health status, temperature, power-on hours and available reliability counters. Missing values mean the drive, connection or Windows driver did not supply a reading. System disks appear for health checks only.
