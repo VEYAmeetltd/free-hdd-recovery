@@ -24,7 +24,11 @@ function Add-SmartReadings($rows, $smart) {
         $label = 'ATA {0:X2}  {1}' -f [int]$a.id, ([string]$a.name).Replace('_',' ')
         $value = [string]$a.raw.string
         if ($value -eq '') { $value = [string]$a.raw.value }
-        if ($null -ne $a.value) { $value += "  (normalized $($a.value), threshold $($a.thresh))" }
+        if ($null -ne $a.value) {
+            $detail = "normalized $($a.value)"
+            if ($null -ne $a.thresh) { $detail += ", threshold $($a.thresh)" }
+            $value += "  ($detail)"
+        }
         if ($a.when_failed -and $a.when_failed -ne '-') { $value += "  $($a.when_failed)" }
         Add-HealthValue $rows $label $value
     }
