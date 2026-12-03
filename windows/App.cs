@@ -219,17 +219,23 @@ namespace Recovery
                     "The publisher has not added a donation link yet. All recovery features are free.",
                     "Donate");
         }
-        async Task Job(Func<CancellationToken, Task> work, bool stoppable = false)
+        const string FindingDrives = "Finding drives…";
+        void ShowStatus(string message)
+        {
+            status.Text = message;
+            status.Refresh();
+        }
+        async Task Job(Func<CancellationToken, Task> work, bool stoppable = false, string startingStatus = "Working…")
         {
             if (busy)
                 return;
             busy = true;
+            ShowStatus(startingStatus);
             body.Enabled = false;
             nav.Enabled = false;
             cancel = new CancellationTokenSource();
             pause.Enabled = stoppable;
             bar.Value = 0;
-            status.Text = "Working…";
             try
             {
                 await work(cancel.Token);
@@ -278,7 +284,6 @@ namespace Recovery
         {
             await Job(async token =>
                       {
-                          status.Text = "Finding drives…";
                           var list =
                               await Task.Run(() => Format.Json().Deserialize<Disk[]>(Storage.Run("list")));
                           selected = null;
@@ -291,7 +296,7 @@ namespace Recovery
                               list.Length == 0
                                   ? "No non-system disks detected. Check the cable, enclosure and power."
                                   : list.Length + " disks found. Check the model and capacity.";
-                      });
+                      }, startingStatus: FindingDrives);
         }
         Disk Current()
         {
@@ -609,6 +614,7 @@ namespace Recovery
         }
         internal void HealthPage(int? preferredDisk, bool discover)
         {
+            if (discover) ShowStatus(FindingDrives);
             ClearPage("Disk health");
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6,
                 Padding = new Padding(30, 16, 30, 16) };
@@ -643,28 +649,26 @@ namespace Recovery
             layout.Controls.Add(report);
             Action read = async () => {
                 var disk = picker.SelectedItem as Disk;
-                report.Rows.Clear();
                 if (disk == null) return;
                 await Job(async token => {
-                    status.Text = "Reading disk health…";
+                    report.Rows.Clear();
                     var json = await Task.Run(() => Storage.Run("health", disk));
                     var rows = Format.Json().Deserialize<string[][]>(json);
                     foreach (var row in rows) report.Rows.Add(row[0], row[1]);
                     report.ClearSelection();
                     status.Text = "Health readings for " + disk.name + " at " + DateTime.Now.ToShortTimeString();
-                });
+                }, startingStatus: "Reading disk health…");
             };
             picker.SelectedIndexChanged += (s, e) => read();
             Action find = async () => {
                 var prior = picker.SelectedItem as Disk;
-                report.Rows.Clear();
-                picker.Items.Clear();
                 await Job(async token => {
-                    status.Text = "Finding disks…";
+                    report.Rows.Clear();
+                    picker.Items.Clear();
                     var json = await Task.Run(() => Storage.Run("health-list"));
                     picker.Items.AddRange(Format.Json().Deserialize<Disk[]>(json));
                     status.Text = picker.Items.Count == 0 ? "No disks found." : "Choose a disk to see its health.";
-                });
+                }, startingStatus: FindingDrives);
                 var match = picker.Items.Cast<Disk>().FirstOrDefault(d => prior != null ? d.id == prior.id : d.number == preferredDisk);
                 if (match != null) picker.SelectedItem = match;
                 else if (picker.Items.Count > 0 && prior == null && !preferredDisk.HasValue) picker.SelectedIndex = 0;
