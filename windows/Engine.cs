@@ -56,24 +56,25 @@ namespace Recovery
     }
     public static class Storage
     {
-        static readonly string script = ReadScript();
-        static string ReadScript()
+        static readonly string script = Convert.ToBase64String(Encoding.UTF8.GetBytes(ReadScript("health") + "\n" + ReadScript("storage")));
+        static string ReadScript(string resource)
         {
             using (var r = new StreamReader(
-                       typeof(Storage).Assembly.GetManifestResourceStream("storage"))) return r.ReadToEnd();
+                       typeof(Storage).Assembly.GetManifestResourceStream(resource))) return r.ReadToEnd();
         }
         public static string Run(string action, Disk disk = null, string value = "", Volume volume = null)
         {
             var p = new ProcessStartInfo(
                 Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                "-NoProfile -NonInteractive -EncodedCommand " +
-                    Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
+                "-NoProfile -NonInteractive -Command \"& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))))\"");
             p.UseShellExecute = false;
             p.CreateNoWindow = true;
+            p.RedirectStandardInput = true;
             p.RedirectStandardOutput = true;
             p.RedirectStandardError = true;
             p.StandardOutputEncoding = Encoding.UTF8;
             var e = p.EnvironmentVariables;
+            e["FHR_APPDIR"] = AppDomain.CurrentDomain.BaseDirectory;
             e["FHR_ACTION"] = action;
             e["FHR_VALUE"] = value;
             e["FHR_LETTER"] = value;
@@ -92,6 +93,8 @@ namespace Recovery
             using (var proc = Process.Start(p))
             {
                 var err = proc.StandardError.ReadToEndAsync();
+                proc.StandardInput.Write(script);
+                proc.StandardInput.Close();
                 var result = proc.StandardOutput.ReadToEnd();
                 proc.WaitForExit();
                 if (proc.ExitCode != 0)

@@ -236,6 +236,26 @@ class Tests
                 ram.SelectedIndex = 2;
                 Check(ram.Text.StartsWith("Maximum"), "Maximum allowance can be selected");
             }
+            f.HealthPage(null, false);
+            foreach (var size in new[] { f.MinimumSize, new Size(940, 751) })
+            {
+                f.Size = size;
+                Application.DoEvents();
+                var controls = Descendants(f).ToArray();
+                var picker = controls.OfType<ComboBox>().Single();
+                var refresh = controls.OfType<Button>().Single(c => c.Text == "Refresh readings");
+                var grid = controls.OfType<DataGridView>().Single();
+                grid.Rows.Clear();
+                grid.Rows.Add("Direct SMART read", new string('W', 20) + " some controllers limit detailed SMART data. Read as administrator to try again.");
+                Application.DoEvents();
+                var box = picker.RectangleToScreen(picker.ClientRectangle);
+                var button = refresh.RectangleToScreen(refresh.ClientRectangle);
+                var table = grid.RectangleToScreen(grid.ClientRectangle);
+                Check(box.Bottom <= button.Top && button.Bottom <= table.Top &&
+                      Ancestors(grid).All(c => c.RectangleToScreen(c.ClientRectangle).Contains(table)) &&
+                      grid.Rows[0].Height >= grid.Font.Height * 2,
+                      "Health controls fit and long readings wrap at " + size);
+            }
         }
     }
     static IEnumerable<Control> Descendants(Control parent)

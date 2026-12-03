@@ -4,7 +4,7 @@ Free disk recovery software for Windows and macOS from INTIES LTD. The app image
 
 ## Windows
 
-The Windows desktop app finds external disks, creates and resumes rescue images, browses NTFS and FAT folders, and searches by file signature. See [Windows build and recovery instructions](windows/README.txt). Build with Windows PowerShell and .NET Framework 4.8 using `windows/build.ps1`. Run `windows/test.ps1` for the disposable-disk tests.
+The Windows desktop app finds external disks, creates and resumes rescue images, browses NTFS and FAT folders, and searches by file signature. Disk health reads ATA and NVMe SMART data through smartctl and shows timestamped CrystalDiskInfo readings when available. See [Windows build and recovery instructions](windows/README.txt). Build with Windows PowerShell and .NET Framework 4.8 using `windows/build.ps1`. A fresh checkout requires 7-Zip for the first build. The build script verifies the upstream smartmontools download. Run `windows/test.ps1` for the disposable-disk tests.
 
 ## Mac
 
@@ -12,4 +12,4 @@ The universal Mac preview supports Apple silicon and Intel. Its local browser in
 
 ## Licence and contributions
 
-Both editions are free under the [MIT licence](LICENSE). The distributions include third-party notices. You can [support development through Stripe](https://donate.stripe.com/cNiaER8Ss9WA3Rz6Rxe7m02). All features are available without payment.
+Both editions are free under the [MIT licence](LICENSE). The Windows ZIP includes the separate smartctl program under GPLv2 or later, its licence and its corresponding source. The distributions include third-party notices. You can [support development through Stripe](https://donate.stripe.com/cNiaER8Ss9WA3Rz6Rxe7m02). All features are available without payment.

@@ -126,7 +126,12 @@ namespace Recovery
                 else
                     CloseImage();
             };
-            Rescue();
+            int healthNumber;
+            string healthArg = Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--health="));
+            if (healthArg != null && Int32.TryParse(healthArg.Substring(9), out healthNumber))
+                Shown += (sender, e) => HealthPage(healthNumber, true);
+            else
+                Rescue();
         }
         float CreateScale()
         {
@@ -181,7 +186,7 @@ namespace Recovery
             opened = null;
             vol = null;
         }
-        void Page(string title, string hint)
+        void ClearPage(string title)
         {
             foreach (var tab in nav.Controls.OfType<Button>().Where(b => b.Top >= 55 * CreateScale()))
             {
@@ -195,6 +200,10 @@ namespace Recovery
                 body.Controls[0].Dispose();
             body.AutoScroll = true;
             body.AutoScrollPosition = Point.Empty;
+        }
+        void Page(string title, string hint)
+        {
+            ClearPage(title);
             LabelAt(body, title, 28, 24, 630, 52, 24, true);
             LabelAt(body, hint, 30, 83, 635, 69, 11);
         }
@@ -596,30 +605,59 @@ namespace Recovery
         }
         void Health()
         {
-            Page("Disk health", "Read the status and reliability counters reported by a drive. Some USB enclosures only report basic information.");
-            var picker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Disk to inspect" };
-            picker.SetBounds(30, 154, 452, 34);
-            body.Controls.Add(picker);
-            var report = new ListView { View = View.Details, FullRowSelect = true, AccessibleName = "Disk health readings" };
-            report.SetBounds(30, 252, 600, 255);
-            report.Columns.Add("Reading", 265);
-            report.Columns.Add("Reported value", 303);
-            body.Controls.Add(report);
+            HealthPage(null, true);
+        }
+        internal void HealthPage(int? preferredDisk, bool discover)
+        {
+            ClearPage("Disk health");
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6,
+                Padding = new Padding(30, 16, 30, 16) };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (int i = 0; i < 5; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            body.Controls.Add(layout);
+            layout.Controls.Add(new Label { Text = "Disk health", Font = new Font(Typeface, 24, FontStyle.Bold),
+                AutoSize = true, Margin = new Padding(0, 0, 0, 8) });
+            layout.Controls.Add(new Label { Text = "Read the drive’s SMART measurements and Windows status.",
+                Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 0, 14) });
+            layout.Controls.Add(new Label { Text = "Disk to inspect", AutoSize = true,
+                Font = new Font(Typeface, 11, FontStyle.Bold), Margin = new Padding(0, 0, 0, 5) });
+            var picker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Disk to inspect",
+                Dock = DockStyle.Fill, Margin = Padding.Empty };
+            layout.Controls.Add(picker);
+            var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 8) };
+            layout.Controls.Add(actions);
+            var report = new DataGridView { Dock = DockStyle.Fill, Margin = Padding.Empty, ReadOnly = true,
+                RowHeadersVisible = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false, BackgroundColor = Color.White, BorderStyle = BorderStyle.FixedSingle,
+                AccessibleName = "Disk health readings", AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize };
+            report.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            report.DefaultCellStyle.Padding = new Padding(4, 3, 4, 3);
+            report.Columns.Add("reading", "Reading");
+            report.Columns.Add("value", "Reported value");
+            report.Columns[0].FillWeight = 41;
+            report.Columns[1].FillWeight = 59;
+            foreach (DataGridViewColumn column in report.Columns) column.SortMode = DataGridViewColumnSortMode.NotSortable;
+            layout.Controls.Add(report);
             Action read = async () => {
                 var disk = picker.SelectedItem as Disk;
-                report.Items.Clear();
+                report.Rows.Clear();
                 if (disk == null) return;
                 await Job(async token => {
                     status.Text = "Reading disk health…";
                     var json = await Task.Run(() => Storage.Run("health", disk));
                     var rows = Format.Json().Deserialize<string[][]>(json);
-                    foreach (var row in rows) report.Items.Add(new ListViewItem(row));
+                    foreach (var row in rows) report.Rows.Add(row[0], row[1]);
+                    report.ClearSelection();
                     status.Text = "Health readings for " + disk.name + " at " + DateTime.Now.ToShortTimeString();
                 });
             };
             picker.SelectedIndexChanged += (s, e) => read();
             Action find = async () => {
-                report.Items.Clear();
+                var prior = picker.SelectedItem as Disk;
+                report.Rows.Clear();
                 picker.Items.Clear();
                 await Job(async token => {
                     status.Text = "Finding disks…";
@@ -627,11 +665,19 @@ namespace Recovery
                     picker.Items.AddRange(Format.Json().Deserialize<Disk[]>(json));
                     status.Text = picker.Items.Count == 0 ? "No disks found." : "Choose a disk to see its health.";
                 });
-                if (picker.Items.Count > 0) picker.SelectedIndex = 0;
+                var match = picker.Items.Cast<Disk>().FirstOrDefault(d => prior != null ? d.id == prior.id : d.number == preferredDisk);
+                if (match != null) picker.SelectedItem = match;
+                else if (picker.Items.Count > 0 && prior == null && !preferredDisk.HasValue) picker.SelectedIndex = 0;
             };
-            Btn(body, "Find drives", 496, 150, 134, 36, find);
-            Btn(body, "Refresh readings", 30, 200, 174, 38, read);
-            find();
+            Btn(actions, "Find drives", 0, 0, 112, 36, find);
+            Btn(actions, "Refresh readings", 0, 0, 146, 36, read);
+            if (!Admin()) Btn(actions, "Read as administrator", 0, 0, 186, 36, () => {
+                var disk = picker.SelectedItem as Disk;
+                if (disk == null) return;
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--health=" + disk.number +
+                    " --memory=" + memoryMode) { UseShellExecute = true, Verb = "runas" });
+            });
+            if (discover) find();
         }
         void Settings()
         {

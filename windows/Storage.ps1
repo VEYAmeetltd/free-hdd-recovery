@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 function Eligible($p, $v) {
     $basic = ($p.Type -eq 'Basic') -or ($p.MbrType -in 6,7,11,12,14)
@@ -20,25 +20,9 @@ switch ($env:FHR_ACTION) {
     }
     'health' {
         $d = FindDisk -ReadHealth
-        $rows = New-Object System.Collections.ArrayList
-        function AddReading($label, $value, $unit = '') {
-            $text = if ($null -eq $value -or [string]::IsNullOrWhiteSpace([string]$value)) { 'Not reported' } else { "$value$unit" }
-            [void]$rows.Add(@($label, $text))
-        }
-        AddReading 'Windows health status' $d.HealthStatus
-        AddReading 'Operational status' ($d.OperationalStatus -join ', ')
-        AddReading 'Connection' $d.BusType
-        $counter = $null
-        try { $counter = Get-StorageReliabilityCounter -Disk $d -ErrorAction Stop } catch {
-            AddReading 'Reliability counters' 'Unavailable through Windows on this connection'
-        }
-        AddReading 'Temperature' $counter.Temperature (' ' + [char]176 + 'C')
-        AddReading 'Power-on time' $counter.PowerOnHours ' hours'
-        AddReading 'Uncorrected read errors' $counter.ReadErrorsUncorrected
-        AddReading 'Uncorrected write errors' $counter.WriteErrorsUncorrected
-        AddReading 'Start/stop cycles' $counter.StartStopCycleCount
-        AddReading 'Estimated wear used' $counter.Wear '%'
-        ConvertTo-Json -Compress -Depth 4 -InputObject $rows.ToArray()
+        $report = Get-HealthReport $d
+        [void](FindDisk -ReadHealth)
+        $report
     }
     'destination' {
         $d = FindDisk

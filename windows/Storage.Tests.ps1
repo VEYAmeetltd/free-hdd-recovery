@@ -1,5 +1,6 @@
 # The storage cmdlets are replaced inside this test scope.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Health.ps1')
 $store = Join-Path $PSScriptRoot 'Storage.ps1'
 $global:fhrTestsource = [pscustomobject]@{Number=3;UniqueId='fixture';Size=16777216;IsSystem=$false;IsBoot=$false;BusType='USB';Path='fixture';FriendlyName='Test external';LogicalSectorSize=512;IsReadOnly=$false;IsOffline=$false}
 $global:fhrTestdestination = [pscustomobject]@{Number=4;UniqueId='other';BusType='USB'}
@@ -50,9 +51,26 @@ function Get-StorageReliabilityCounter {param($Disk,$ErrorAction)
 }
 $env:FHR_ACTION='health'
 $readings = & $store | ConvertFrom-Json
-if ($readings[3][1] -notlike '37*' -or $readings[5][1] -ne '0' -or $readings[6][1] -ne 'Not reported') {throw 'Incorrect health, zero or missing counter'}
+$byName = @{}
+foreach ($row in $readings) { $byName[$row[0]]=$row[1] }
+if ($byName['Windows temperature'] -notlike '37*' -or $byName['Uncorrected read errors'] -ne '0' -or $byName.ContainsKey('Uncorrected write errors')) {throw 'Incorrect health, zero or missing counter'}
 function Get-StorageReliabilityCounter {throw 'Unsupported USB bridge'}
-if ((& $store | ConvertFrom-Json)[3][1] -notlike 'Unavailable*') {throw 'Unsupported bridge handling failed'}
+if ((& $store | ConvertFrom-Json | Out-String) -notmatch 'Direct SMART read') {throw 'Unsupported bridge handling failed'}
 Write-Output 'PASS read-only disk health, missing counters and restricted USB bridges'
+$rows = New-Object Collections.ArrayList
+$smart = '{"smart_status":{"passed":false},"temperature":{"current":38},"ata_smart_attributes":{"table":[{"id":177,"name":"Wear_Leveling_Count","raw":{"string":"172"},"value":92,"thresh":0}]}}' | ConvertFrom-Json
+if (!(Add-SmartReadings $rows $smart) -or $rows[0][1] -ne 'Failure reported' -or $rows[2][1] -notmatch '172.*92') {throw 'ATA SMART decoding failed'}
+$rows.Clear()
+$smart = '{"nvme_smart_health_information_log":{"media_errors":0,"percentage_used":4}}' | ConvertFrom-Json
+if (!(Add-SmartReadings $rows $smart) -or $rows[0][1] -ne '4%' -or $rows[1][1] -ne '0') {throw 'NVMe health decoding failed'}
+$root = Join-Path $env:TEMP ('fhr-smart-cache-' + [Guid]::NewGuid().ToString('N'))
+$model = [pscustomobject]@{FriendlyName='Test SSD'; SerialNumber='ABC012'}
+$folder = New-Item -ItemType Directory -Force (Join-Path $root 'Test SSDABC012')
+@('[Test SSDABC012FIRST]','Temperature="46"','[Test SSDABC012]','Date="2026/01/10 10:30:00"','Temperature="34"','Life="92"','[Test SSDABC012THRESHOLD]','Temperature="1"') | Set-Content (Join-Path $folder.FullName 'Smart.ini') -Encoding Unicode
+$rows.Clear()
+if (!(Add-SavedHealth $rows $model $root) -or $rows[0][1] -notmatch '10:30' -or $rows[1][1] -notmatch '^34' -or $rows[2][1] -ne '92%') {throw 'Saved data or timestamp decoded incorrectly'}
+$model.SerialNumber='ABC013'
+if (Add-SavedHealth $rows $model $root) {throw 'Cached readings from a different disk accepted'}
+Write-Output 'PASS ATA, NVMe, dated snapshots and disk identity'
 Write-Output 'PASS simulated disk discovery, letterless volume, destination guard, letter assignment, volume label and boot-disk protection'
 

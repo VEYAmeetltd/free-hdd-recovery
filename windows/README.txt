@@ -26,3 +26,5 @@ The source bundle includes the C# files and the DiscUtils 0.16.13 libraries unde
 
 Disk health
 Select a disk to read its Windows health status, temperature, power-on hours and available reliability counters. Missing values mean the drive, connection or Windows driver did not supply a reading. System disks appear for health checks only.
+
+Direct SMART reads use the included smartctl 7.5 from smartmontools. Read as administrator opens a Windows permission prompt. USB and RAID controllers may restrict access. If direct SMART data is unavailable, an existing CrystalDiskInfo snapshot matched by model and serial is shown with its original timestamp. The smart folder contains the smartmontools licence and corresponding upstream source. Building a fresh GitHub checkout requires 7-Zip and internet access once to retrieve the pinned upstream release.
