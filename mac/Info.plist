@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Free HDD Recovery</string><key>CFBundleDisplayName</key><string>Free HDD Recovery</string>
+<key>CFBundleIdentifier</key><string>com.intiesltd.fhr</string><key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleExecutable</key><string>FreeHDDRecovery</string><key>CFBundleIconFile</key><string>fhr.icns</string>
+<key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>0.1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string><key>LSUIElement</key><true/>
+<key>NSRemovableVolumesUsageDescription</key><string>Read the selected external drive to rescue its data.</string>
+</dict></plist>

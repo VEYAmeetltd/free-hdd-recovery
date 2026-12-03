@@ -1,0 +1,49 @@
+name: Mac recovery tests
+on:
+  push:
+    paths:
+      - 'mac/**'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    paths:
+      - 'mac/**'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    if: github.event.repository.private == false
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Test recovery and build the native executable
+        run: |
+          go test -race -v ./...
+          go build -trimpath -o "$RUNNER_TEMP/FreeHDDRecovery" .
+          file "$RUNNER_TEMP/FreeHDDRecovery"
+      - name: Verify read-only mounting with a disposable raw image
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d)"
+          mkdir "$scratch/payload" "$scratch/mounted"
+          printf 'Free HDD Recovery fixture\n' > "$scratch/payload/known.txt"
+          hdiutil create -quiet -srcfolder "$scratch/payload" -volname FHRTest -fs HFS+ -format UDRW "$scratch/fixture.dmg"
+          hdiutil convert -quiet "$scratch/fixture.dmg" -format UDTO -o "$scratch/fixture"
+          hdiutil attach -readonly -nobrowse -noautofsck -imagekey diskimage-class=CRawDiskImage -mountpoint "$scratch/mounted" "$scratch/fixture.cdr"
+          trap 'hdiutil detach "$scratch/mounted"' EXIT
+          cmp "$scratch/payload/known.txt" "$scratch/mounted/known.txt"
+          if touch "$scratch/mounted/should-fail"; then exit 1; fi
